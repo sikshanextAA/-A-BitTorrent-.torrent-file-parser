@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>.torrent File Parser</title>
+    <style>
+        body { font-family: sans-serif; background-color: #f4f7f6; padding: 20px; }
+        .container { max-width: 800px; margin: auto; background: white; padding: 25px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        h1 { text-align: center; }
+        #output { background: #2d2d2d; color: #f0f0f0; font-family: monospace; padding: 15px; border-radius: 5px; min-height: 400px; max-height: 600px; overflow: auto; white-space: pre; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>.torrent File Parser</h1>
+    <p>Upload a .torrent file to see its Bencoded structure.</p>
+    <input type="file" id="uploader" accept=".torrent">
+    <hr>
+    <div id="output">Upload a file to see its contents...</div>
+</div>
+
+<script>
+    const uploader = document.getElementById('uploader');
+    const outputDiv = document.getElementById('output');
+    let data;
+    let pos = 0;
+
+    uploader.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            const buffer = event.target.result;
+            data = new Uint8Array(buffer);
+            pos = 0;
+            try {
+                const parsed = parseBencode();
+                // Use JSON.stringify for a nice, readable output
+                outputDiv.textContent = JSON.stringify(parsed, null, 2);
+            } catch (error) {
+                outputDiv.textContent = `Error parsing file: ${error.message}`;
+            }
+        };
+        reader.readAsArrayBuffer(file);
+    });
+
+    function parseBencode() {
+        const char = String.fromCharCode(data[pos]);
+        if (char >= '0' && char <= '9') {
+            return parseString();
+        } else if (char === 'i') {
+            return parseInteger();
+        } else if (char === 'l') {
+            return parseList();
+        } else if (char === 'd') {
+            return parseDictionary();
+        }
+        throw new Error(`Unexpected character at position ${pos}: ${char}`);
+    }
+
+    function parseString() {
+        const colon = data.indexOf(':'.charCodeAt(0), pos);
+        const lenStr = new TextDecoder().decode(data.subarray(pos, colon));
+        const len = parseInt(lenStr, 10);
+        pos = colon + 1;
+        const strBytes = data.subarray(pos, pos + len);
+        pos += len;
+        // Try to decode as UTF-8, fall back to raw bytes if it fails
+        try {
+            return new TextDecoder("utf-8", { fatal: true }).decode(strBytes);
+        } catch (e) {
+            return Array.from(strBytes); // Show as an array of byte values
+        }
+    }
+
+    function parseInteger() {
+        pos++; // Skip 'i'
+        const end = data.indexOf('e'.charCodeAt(0), pos);
+        const intStr = new TextDecoder().decode(data.subarray(pos, end));
+        pos = end + 1;
+        return parseInt(intStr, 10);
+    }
+
+    function parseList() {
+        pos++; // Skip 'l'
+        const list = [];
+        while (String.fromCharCode(data[pos]) !== 'e') {
+            list.push(parseBencode());
+        }
+        pos++; // Skip 'e'
+        return list;
+    }
+
+    function parseDictionary() {
+        pos++; // Skip 'd'
+        const dict = {};
+        while (String.fromCharCode(data[pos]) !== 'e') {
+            const key = parseString();
+            const value = parseBencode();
+            dict[key] = value;
+        }
+        pos++; // Skip 'e'
+        return dict;
+    }
+</script>
+
+</body>
+</html>
